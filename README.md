@@ -11,4 +11,4 @@
 Eigenen Sender ergänzen: Eintrag in `extra.m3u` hinzufügen und committen.
 
 Abruf-URL in der IPTV-App:
-`https://raw.githubusercontent.com/<USER>/<REPO>/main/playlist.m3u`
+`https://raw.githubusercontent.com/Ferhat5800/tv-playlist/main/playlist.m3u`
