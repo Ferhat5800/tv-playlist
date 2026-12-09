@@ -5,7 +5,7 @@
 - Quelle: iptv-org (Sprachlisten kur, ckb, tur, deu) plus `extra.m3u` für eigene Sender
 - Jeder Stream wird geprüft (Playlist und erstes Segment). Ein bisher funktionierender
   Stream fliegt erst raus, wenn er zweimal in Folge ausfällt.
-- Sortiert nach Sprache und Rubrik (z. B. „Deutsch | Nachrichten"): Nachrichten, Sport, Filme & Serien, Musik, Kinder, Doku & Wissen, Religion, Allgemein.
+- Sortiert nach Sprache. Ganz oben stehen die Nachrichtensender („Nachrichten | Kurdisch/Türkisch/Deutsch"), danach die übrigen Sender je Sprache („Kurdisch", „Türkisch", „Deutsch").
 - Sender mit „Not 24/7" und gesperrte Nicht-DE-Streams werden weggelassen.
 - Ist das Ergebnis unplausibel klein, bleibt die alte Playlist unverändert.
 

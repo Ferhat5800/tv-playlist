@@ -374,8 +374,9 @@ def main():
             continue
         seen.add(key)
         final.append(e)
-    final.sort(key=lambda e: (GROUP_ORDER.index(e["group"]),
-                              CATEGORY_ORDER.index(e["category"]),
+    # Erst alle Nachrichtensender (je Sprache), danach die uebrigen Sender je Sprache
+    final.sort(key=lambda e: (e["category"] != "Nachrichten",
+                              GROUP_ORDER.index(e["group"]),
                               not e["extra"], e["name"].lower()))
 
     if len(final) < MIN_TOTAL:
@@ -387,7 +388,9 @@ def main():
         attrs = f'tvg-id="{e["tvg_id"]}" ' if e["tvg_id"] else ""
         if e["logo"]:
             attrs += f'tvg-logo="{e["logo"]}" '
-        attrs += f'group-title="{GROUP_LABEL[e["group"]]} | {e["category"]}"'
+        lang = GROUP_LABEL[e["group"]]
+        title = f"Nachrichten | {lang}" if e["category"] == "Nachrichten" else lang
+        attrs += f'group-title="{title}"'
         lines.append(f'#EXTINF:-1 {attrs},{e["name"]}')
         lines += list(dict.fromkeys(e["opts"]))
         lines.append(e["url"])
