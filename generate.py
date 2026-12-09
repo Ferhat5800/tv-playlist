@@ -25,13 +25,28 @@ STATUS = os.path.join(HERE, "STATUS.md")
 EXTRA = os.path.join(HERE, "extra.m3u")
 WISHLIST = os.path.join(HERE, "wishlist.json")
 
-BASE = "https://iptv-org.github.io/iptv/languages/"
+IPTV = "https://iptv-org.github.io/iptv/"
+CHANNELS_API = "https://iptv-org.github.io/api/feeds.json"
+# (Gruppe, URL, erlaubte Sprachen) - Sprache laut iptv-org-API, None = alles
+KUR = {"kur", "ckb", "kmr", "zza"}
 SOURCES = [
-    ("Kurdisch", BASE + "kur.m3u"),
-    ("Kurdisch", BASE + "ckb.m3u"),
-    ("Tuerkisch", BASE + "tur.m3u"),
-    ("Deutsch", BASE + "deu.m3u"),
+    ("Kurdisch", IPTV + "languages/kur.m3u", None),
+    ("Kurdisch", IPTV + "languages/ckb.m3u", None),
+    ("Kurdisch", IPTV + "languages/zza.m3u", None),
+    ("Kurdisch", IPTV + "countries/iq.m3u", KUR),
+    ("Tuerkisch", IPTV + "languages/tur.m3u", None),
+    ("Tuerkisch", IPTV + "countries/tr.m3u", {"tur"}),
+    ("Deutsch", IPTV + "languages/deu.m3u", None),
+    ("Deutsch", IPTV + "countries/de.m3u", {"deu"}),
+    ("Deutsch", IPTV + "countries/at.m3u", {"deu"}),
+    ("Deutsch", IPTV + "countries/ch.m3u", {"deu"}),
 ]
+# Kinder-/Animations-Listen aller Sprachen: Gruppe ergibt sich aus der Sprache
+LANG_GROUP = {"deu": "Deutsch", "tur": "Tuerkisch", "kur": "Kurdisch",
+              "ckb": "Kurdisch", "kmr": "Kurdisch", "zza": "Kurdisch"}
+KID_SOURCES = [IPTV + "categories/animation.m3u", IPTV + "categories/kids.m3u",
+               IPTV + "categories/music.m3u"]
+INTL_LANGS = {"eng", "jpn"}     # nur Animation/Anime, nicht alle Kindersender
 # Playlists, in denen nach Wunschsendern gesucht wird
 SEARCH_PLAYLISTS = [
     "https://iptv-org.github.io/iptv/index.m3u",
@@ -41,8 +56,16 @@ SEARCH_PLAYLISTS = [
 BAD_URL = re.compile(
     r"(username=|password=|[?&]user=|[?&]pass=|get\.php|/live/[^/]+/[^/]+/\d+\.(ts|m3u8))",
     re.I)
-GROUP_ORDER = ["Kurdisch", "Tuerkisch", "Deutsch"]
-GROUP_LABEL = {"Kurdisch": "Kurdisch", "Tuerkisch": "Türkisch", "Deutsch": "Deutsch"}
+GROUP_ORDER = ["Kurdisch", "Tuerkisch", "Deutsch", "International"]
+GROUP_LABEL = {"Kurdisch": "Kurdisch", "Tuerkisch": "Türkisch", "Deutsch": "Deutsch",
+               "International": "International"}
+# Erwachsenen-/Teleshopping-Kategorien und -Namen werden nie aufgenommen
+DROP_CATEGORIES = {"xxx", "adult", "shop"}
+DROP_NAME = re.compile(
+    r"(\bxxx\b|\bporn|\bsex(?!tet)|erotik|erotic|playboy|hustler|penthouse|"
+    r"brazzers|redlight|adult|\bshop|teleshop|tele-shop|\bqvc\b|\bhse\b|"
+    r"juwelo|sonnenklar|\bdorcel|\bbabes\b|\blove ?channel|telemarket|"
+    r"teleshopping|\bteleshop)", re.I)
 
 # iptv-org-Kategorie -> deutsche Rubrik (Reihenfolge = Reihenfolge in der Liste)
 CATEGORY_ORDER = ["Nachrichten", "Sport", "Filme & Serien", "Musik", "Kinder",
@@ -66,8 +89,11 @@ CATEGORY_MAP = {
 
 def category_of(raw):
     """Erste bekannte iptv-org-Kategorie einer group-title-Angabe -> Rubrik."""
-    for part in raw.split(";"):
-        c = CATEGORY_MAP.get(part.strip().lower())
+    parts = [p.strip().lower() for p in raw.split(";")]
+    if DROP_CATEGORIES & set(parts):
+        return "__drop"
+    for part in parts:
+        c = CATEGORY_MAP.get(part)
         if c:
             return c
     return "Allgemein"
@@ -125,6 +151,7 @@ def parse_m3u(text, group, is_extra=False):
                 "tvg_id": attrs.get("tvg-id", ""),
                 "logo": attrs.get("tvg-logo", ""),
                 "group": group,
+                "raw_group": attrs.get("group-title", "").lower(),
                 "category": category_of(attrs.get("group-title", "")),
                 "url": line,
                 "opts": opts,
@@ -299,6 +326,19 @@ def load_wishlist():
         return json.load(f)
 
 
+def load_langs():
+    """tvg-id (ohne Feed) -> Sprachen laut iptv-org-API."""
+    try:
+        _, body = fetch(CHANNELS_API, limit=60_000_000)
+        out = {}
+        for f in json.loads(body):
+            out.setdefault(f["channel"], set()).update(f.get("languages") or [])
+        return out
+    except Exception as e:
+        print(f"WARNUNG: Kanal-API nicht ladbar: {e}")
+        return {}
+
+
 def main():
     state = {}
     if os.path.exists(STATE):
@@ -306,12 +346,44 @@ def main():
             state = json.load(f)
     token = os.environ.get("GITHUB_TOKEN")
     entries = []
-    for group, url in SOURCES:
+    langs = load_langs()
+
+    def langs_of(e):
+        return langs.get(e["tvg_id"].split("@")[0], set())
+
+    for group, url, allowed in SOURCES:
         try:
-            _, body = fetch(url, limit=5_000_000)
+            _, body = fetch(url, limit=8_000_000)
             got = parse_m3u(body.decode("utf-8", "ignore"), group)
+            if allowed is not None:
+                if not langs:
+                    got = []                   # ohne API keine Sprachpruefung
+                got = [e for e in got if langs_of(e) & allowed]
             print(f"{url}: {len(got)} Eintraege")
             entries += got
+        except Exception as e:
+            print(f"WARNUNG: {url} nicht ladbar: {e}")
+    for url in KID_SOURCES:
+        try:
+            _, body = fetch(url, limit=8_000_000)
+            got = parse_m3u(body.decode("utf-8", "ignore"), "International")
+            n = 0
+            for e in got:
+                ls = langs_of(e)
+                grp = next((LANG_GROUP[l] for l in ("deu", "tur", "kur", "ckb", "kmr", "zza")
+                            if l in ls), None)
+                if grp is None and ls & INTL_LANGS and "animation" in e["raw_group"]:
+                    grp = "International"
+                if grp:
+                    e["group"] = grp
+                    if "music" in e["raw_group"] and "kids" not in e["raw_group"] \
+                            and "animation" not in e["raw_group"]:
+                        e["category"] = "Musik"
+                    else:
+                        e["category"] = "Kinder"
+                    entries.append(e)
+                    n += 1
+            print(f"{url}: {n} uebernommen")
         except Exception as e:
             print(f"WARNUNG: {url} nicht ladbar: {e}")
     if os.path.exists(EXTRA):
@@ -333,6 +405,8 @@ def main():
     # Vorfilter: 24/7 und Geo-Blocks
     cand = []
     for e in entries:
+        if e["category"] == "__drop" or DROP_NAME.search(e["raw_name"]):
+            continue
         if e["not247"]:
             continue
         if e["geo"] and e["group"] != "Deutsch":
@@ -377,6 +451,7 @@ def main():
     # Erst alle Nachrichtensender (je Sprache), danach die uebrigen Sender je Sprache
     final.sort(key=lambda e: (e["category"] != "Nachrichten",
                               GROUP_ORDER.index(e["group"]),
+                              e["category"] == "Kinder",
                               not e["extra"], e["name"].lower()))
 
     if len(final) < MIN_TOTAL:
@@ -389,7 +464,12 @@ def main():
         if e["logo"]:
             attrs += f'tvg-logo="{e["logo"]}" '
         lang = GROUP_LABEL[e["group"]]
-        title = f"Nachrichten | {lang}" if e["category"] == "Nachrichten" else lang
+        if e["category"] == "Nachrichten":
+            title = f"Nachrichten | {lang}"
+        elif e["category"] == "Kinder":
+            title = f"Kinder & Anime | {lang}"
+        else:
+            title = lang
         attrs += f'group-title="{title}"'
         lines.append(f'#EXTINF:-1 {attrs},{e["name"]}')
         lines += list(dict.fromkeys(e["opts"]))
