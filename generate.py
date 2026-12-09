@@ -11,6 +11,8 @@ import json
 import os
 import re
 import sys
+import time
+import unicodedata
 import urllib.request
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
@@ -21,6 +23,7 @@ OUT = os.path.join(HERE, "playlist.m3u")
 STATE = os.path.join(HERE, "state.json")
 STATUS = os.path.join(HERE, "STATUS.md")
 EXTRA = os.path.join(HERE, "extra.m3u")
+WISHLIST = os.path.join(HERE, "wishlist.json")
 
 BASE = "https://iptv-org.github.io/iptv/languages/"
 SOURCES = [
@@ -29,6 +32,15 @@ SOURCES = [
     ("Tuerkisch", BASE + "tur.m3u"),
     ("Deutsch", BASE + "deu.m3u"),
 ]
+# Playlists, in denen nach Wunschsendern gesucht wird
+SEARCH_PLAYLISTS = [
+    "https://iptv-org.github.io/iptv/index.m3u",
+    "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8",
+]
+# Zugangsdaten-Links (Bezahl-/Piraten-IPTV) werden nie uebernommen
+BAD_URL = re.compile(
+    r"(username=|password=|[?&]user=|[?&]pass=|get\.php|/live/[^/]+/[^/]+/\d+\.(ts|m3u8))",
+    re.I)
 GROUP_ORDER = ["Kurdisch", "Tuerkisch", "Deutsch"]
 GROUP_LABEL = {"Kurdisch": "Kurdisch", "Tuerkisch": "Türkisch", "Deutsch": "Deutsch"}
 
@@ -180,7 +192,119 @@ def check(entry):
         return False
 
 
+def norm(s):
+    s = unicodedata.normalize("NFKD", s)
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    s = re.sub(r"\([^)]*\)|\[[^\]]*\]", "", s)
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+def plain(url, headers=None):
+    return {"url": url, "headers": headers or {}, "opts": [], "logo": ""}
+
+
+def urls_from_page(url):
+    try:
+        _, body = fetch(url, limit=3_000_000)
+    except Exception:
+        return []
+    t = body.decode("utf-8", "ignore").replace("\\/", "/")
+    found = re.findall(r"https?://[^\"'\s<>\\]+\.m3u8[^\"'\s<>\\]*", t)
+    return [plain(u) for u in dict.fromkeys(found)]
+
+
+def matches_in_playlist(url, wanted):
+    try:
+        _, body = fetch(url, limit=8_000_000)
+    except Exception:
+        return []
+    return [e for e in parse_m3u(body.decode("utf-8", "ignore"), "Deutsch")
+            if norm(e["raw_name"]) in wanted]
+
+
+def github_candidates(name, wanted, token):
+    """Sucht per GitHub-Codesuche nach Playlists, die den Sendernamen enthalten."""
+    out = []
+    for ext in ("m3u", "m3u8"):
+        q = urllib.parse.quote(f'"{name}" extension:{ext}')
+        try:
+            _, body = fetch(f"https://api.github.com/search/code?q={q}&per_page=6",
+                            {"Authorization": f"Bearer {token}",
+                             "Accept": "application/vnd.github+json"})
+            items = json.loads(body).get("items", [])
+        except Exception as e:
+            print(f"  GitHub-Suche nicht moeglich: {e}")
+            return out
+        for it in items:
+            raw = (it["html_url"].replace("github.com", "raw.githubusercontent.com")
+                   .replace("/blob/", "/"))
+            out += matches_in_playlist(raw, wanted)
+        time.sleep(3)
+    return out
+
+
+def discover(w, state, token):
+    """Findet einen laufenden Stream fuer einen Wunschsender.
+    Reihenfolge: bekannter Link, feste Links, offizielle Seiten, Playlists, GitHub."""
+    wanted = {norm(n) for n in [w["name"]] + w.get("aliases", [])}
+    cached = state.get("wish:" + w["name"], {}).get("url")
+    cands = []
+    if cached:
+        cands.append(("bekannt", plain(cached)))
+    cands += [("fest", plain(u)) for u in w.get("urls", [])]
+
+    def first_alive(items, label):
+        n = 0
+        for src, e in items:
+            if BAD_URL.search(e["url"]):
+                continue
+            n += 1
+            if n > 15:
+                break
+            if check(e):
+                return e, label or src
+        return None, None
+
+    e, src = first_alive(cands, None)
+    if e is None:
+        pages = [("Webseite", c) for p in w.get("pages", []) for c in urls_from_page(p)]
+        e, src = first_alive(pages, None)
+    if e is None:
+        for pl in SEARCH_PLAYLISTS:
+            e, src = first_alive([("Playlist", c) for c in matches_in_playlist(pl, wanted)], None)
+            if e:
+                break
+    if e is None and token:
+        e, src = first_alive([("GitHub-Suche", c) for c in
+                              github_candidates(w["name"], wanted, token)], None)
+    if e is None:
+        if cached:                              # Gnadenfrist ueber state.json
+            e, src = plain(cached), "Gnadenfrist"
+        else:
+            return None, "nicht gefunden"
+    base = dict(e)
+    base.update({
+        "raw_name": w["name"], "name": w["name"], "tvg_id": w.get("tvg_id", ""),
+        "group": w["language"], "category": w["category"], "quality": 9999,
+        "geo": False, "not247": False, "extra": True,
+    })
+    base.setdefault("logo", "")
+    return base, src
+
+
+def load_wishlist():
+    if not os.path.exists(WISHLIST):
+        return []
+    with open(WISHLIST, encoding="utf-8") as f:
+        return json.load(f)
+
+
 def main():
+    state = {}
+    if os.path.exists(STATE):
+        with open(STATE, encoding="utf-8") as f:
+            state = json.load(f)
+    token = os.environ.get("GITHUB_TOKEN")
     entries = []
     for group, url in SOURCES:
         try:
@@ -195,6 +319,16 @@ def main():
             for e in parse_m3u(f.read(), "Kurdisch", True):
                 # Gruppe aus group-title der Zeile uebernehmen, falls bekannt
                 entries.append(e)
+
+    # Wunschliste: aktiv nach Streams suchen
+    wish_state, wish_report = {}, []
+    for w in load_wishlist():
+        ent, src = discover(w, state, token)
+        wish_report.append((w["name"], src))
+        print(f"Wunschsender {w['name']}: {src}")
+        if ent:
+            entries.append(ent)
+            wish_state["wish:" + w["name"]] = {"url": ent["url"], "source": src}
 
     # Vorfilter: 24/7 und Geo-Blocks
     cand = []
@@ -215,11 +349,7 @@ def main():
     with ThreadPoolExecutor(max_workers=40) as ex:
         results = list(ex.map(work, cand))
 
-    state = {}
-    if os.path.exists(STATE):
-        with open(STATE, encoding="utf-8") as f:
-            state = json.load(f)
-    new_state, keep = {}, []
+    new_state, keep = dict(wish_state), []
     for e, ok in zip(cand, results):
         s = state.get(e["url"], {"fails": 0, "seen_ok": False})
         if ok is None:                         # ungeprueft (Geo)
@@ -273,6 +403,10 @@ def main():
         for g in GROUP_ORDER:
             f.write(f"- {GROUP_LABEL[g]}: {counts[g]} Sender\n")
         f.write(f"- Gesamt: {len(final)}\n")
+        if wish_report:
+            f.write("\n## Wunschsender\n\n")
+            for n, src in wish_report:
+                f.write(f"- {n}: {src}\n")
     print(f"OK: {len(final)} Sender {counts}")
 
 

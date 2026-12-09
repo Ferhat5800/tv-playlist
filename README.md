@@ -9,6 +9,12 @@
 - Sender mit „Not 24/7" und gesperrte Nicht-DE-Streams werden weggelassen.
 - Ist das Ergebnis unplausibel klein, bleibt die alte Playlist unverändert.
 
+**Wunschsender:** In `wishlist.json` stehen Sender, nach denen die Automatik bei jedem Lauf aktiv sucht
+(feste Links, offizielle Webseiten, iptv-org, Free-TV und per GitHub-Codesuche in anderen Playlists).
+Der erste Treffer, der wirklich läuft, wird übernommen und in der passenden Rubrik einsortiert.
+Links mit Zugangsdaten (Bezahl-IPTV) werden nie übernommen. Das Ergebnis steht in `STATUS.md`.
+Neuen Wunschsender ergänzen: einen Block in `wishlist.json` hinzufügen.
+
 Eigenen Sender ergänzen: Eintrag in `extra.m3u` hinzufügen und committen.
 
 Abruf-URL in der IPTV-App:

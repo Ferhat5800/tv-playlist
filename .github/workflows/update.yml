@@ -17,6 +17,8 @@ jobs:
         with:
           python-version: "3.12"
       - name: Playlist erzeugen
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python generate.py
       - name: Aenderungen committen
         run: |
