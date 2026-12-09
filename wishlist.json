@@ -39,7 +39,9 @@
     "tvg_id": "MedyaHaber.tr",
     "language": "Tuerkisch",
     "category": "Nachrichten",
-    "urls": [],
+    "urls": [
+      "https://iko-streamline-live1.akamaized.net/MedyaHaber/master_1.m3u8"
+    ],
     "pages": [
       "https://www.medyahabertv.digital/canli-yayin"
     ]
