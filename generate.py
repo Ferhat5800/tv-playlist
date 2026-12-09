@@ -451,7 +451,7 @@ def main():
     # Erst alle Nachrichtensender (je Sprache), danach die uebrigen Sender je Sprache
     final.sort(key=lambda e: (e["category"] != "Nachrichten",
                               GROUP_ORDER.index(e["group"]),
-                              e["category"] == "Kinder",
+                              e["category"] in ("Musik", "Kinder"), e["category"],
                               not e["extra"], e["name"].lower()))
 
     if len(final) < MIN_TOTAL:
@@ -468,6 +468,8 @@ def main():
             title = f"Nachrichten | {lang}"
         elif e["category"] == "Kinder":
             title = f"Kinder & Anime | {lang}"
+        elif e["category"] == "Musik":
+            title = f"Musik | {lang}"
         else:
             title = lang
         attrs += f'group-title="{title}"'

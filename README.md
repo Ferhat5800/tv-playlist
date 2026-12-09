@@ -19,3 +19,7 @@ Eigenen Sender ergänzen: Eintrag in `extra.m3u` hinzufügen und committen.
 
 Abruf-URL in der IPTV-App:
 `https://raw.githubusercontent.com/Ferhat5800/tv-playlist/main/playlist.m3u`
+
+## Gruppen
+
+Nachrichten zuerst, danach je Sprache: Sender, `Musik | Sprache`, `Kinder & Anime | Sprache` (inkl. internationale Anime-/Animationssender). Erwachsenen- und Teleshopping-Sender werden gefiltert. Bezahl-/Piraten-Streams werden bewusst nicht uebernommen.
