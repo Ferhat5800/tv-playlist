@@ -32,6 +32,34 @@ SOURCES = [
 GROUP_ORDER = ["Kurdisch", "Tuerkisch", "Deutsch"]
 GROUP_LABEL = {"Kurdisch": "Kurdisch", "Tuerkisch": "Türkisch", "Deutsch": "Deutsch"}
 
+# iptv-org-Kategorie -> deutsche Rubrik (Reihenfolge = Reihenfolge in der Liste)
+CATEGORY_ORDER = ["Nachrichten", "Sport", "Filme & Serien", "Musik", "Kinder",
+                  "Doku & Wissen", "Religion", "Allgemein"]
+CATEGORY_MAP = {
+    "news": "Nachrichten", "weather": "Nachrichten", "business": "Nachrichten",
+    "legislative": "Nachrichten",
+    "sports": "Sport",
+    "movies": "Filme & Serien", "series": "Filme & Serien",
+    "comedy": "Filme & Serien", "classic": "Filme & Serien",
+    "music": "Musik",
+    "kids": "Kinder", "animation": "Kinder", "family": "Kinder",
+    "documentary": "Doku & Wissen", "science": "Doku & Wissen",
+    "education": "Doku & Wissen", "culture": "Doku & Wissen",
+    "travel": "Doku & Wissen", "outdoor": "Doku & Wissen",
+    "cooking": "Doku & Wissen", "lifestyle": "Doku & Wissen",
+    "auto": "Doku & Wissen",
+    "religious": "Religion",
+}
+
+
+def category_of(raw):
+    """Erste bekannte iptv-org-Kategorie einer group-title-Angabe -> Rubrik."""
+    for part in raw.split(";"):
+        c = CATEGORY_MAP.get(part.strip().lower())
+        if c:
+            return c
+    return "Allgemein"
+
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36"
 TIMEOUT = 12
 MAX_FAILS = 2          # so viele Laeufe in Folge darf ein frueher OK-Stream fehlen
@@ -62,9 +90,15 @@ def parse_m3u(text, group, is_extra=False):
         elif line.startswith("#"):
             continue
         elif extinf:
-            name = extinf.split(",", 1)[-1].strip()
+            name = name_of(extinf)
             attrs = dict(re.findall(r'([\w-]+)="([^"]*)"', extinf))
             hdr = {}
+            if attrs.get("http-user-agent"):
+                hdr["User-Agent"] = attrs["http-user-agent"]
+                opts.append("#EXTVLCOPT:http-user-agent=" + attrs["http-user-agent"])
+            if attrs.get("http-referrer"):
+                hdr["Referer"] = attrs["http-referrer"]
+                opts.append("#EXTVLCOPT:http-referrer=" + attrs["http-referrer"])
             for o in opts:
                 m = re.match(r"#EXTVLCOPT:http-referrer=(.*)", o, re.I)
                 if m:
@@ -79,6 +113,7 @@ def parse_m3u(text, group, is_extra=False):
                 "tvg_id": attrs.get("tvg-id", ""),
                 "logo": attrs.get("tvg-logo", ""),
                 "group": group,
+                "category": category_of(attrs.get("group-title", "")),
                 "url": line,
                 "opts": opts,
                 "headers": hdr,
@@ -89,6 +124,17 @@ def parse_m3u(text, group, is_extra=False):
             })
             extinf, opts = None, []
     return entries
+
+
+def name_of(extinf):
+    """Text nach dem ersten Komma ausserhalb von Anfuehrungszeichen."""
+    quoted = False
+    for i, ch in enumerate(extinf):
+        if ch == '"':
+            quoted = not quoted
+        elif ch == "," and not quoted:
+            return extinf[i + 1:].strip()
+    return extinf.strip()
 
 
 def clean_name(n):
@@ -164,7 +210,7 @@ def main():
     def work(e):
         if e["geo"] and e["group"] == "Deutsch":
             return None
-        return check(e)
+        return check(e) or check(e)           # ein Wiederholungsversuch
 
     with ThreadPoolExecutor(max_workers=40) as ex:
         results = list(ex.map(work, cand))
@@ -199,6 +245,7 @@ def main():
         seen.add(key)
         final.append(e)
     final.sort(key=lambda e: (GROUP_ORDER.index(e["group"]),
+                              CATEGORY_ORDER.index(e["category"]),
                               not e["extra"], e["name"].lower()))
 
     if len(final) < MIN_TOTAL:
@@ -210,9 +257,9 @@ def main():
         attrs = f'tvg-id="{e["tvg_id"]}" ' if e["tvg_id"] else ""
         if e["logo"]:
             attrs += f'tvg-logo="{e["logo"]}" '
-        attrs += f'group-title="{GROUP_LABEL[e["group"]]}"'
+        attrs += f'group-title="{GROUP_LABEL[e["group"]]} | {e["category"]}"'
         lines.append(f'#EXTINF:-1 {attrs},{e["name"]}')
-        lines += e["opts"]
+        lines += list(dict.fromkeys(e["opts"]))
         lines.append(e["url"])
     with open(OUT, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
