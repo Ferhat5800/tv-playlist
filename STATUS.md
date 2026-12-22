@@ -1,12 +1,12 @@
 # Status
 
-Letzte Aktualisierung: 2026-12-22 14:07 UTC
+Letzte Aktualisierung: 2026-12-22 23:11 UTC
 
 - Kurdisch: 28 Sender
-- Türkisch: 111 Sender
-- Deutsch: 165 Sender
+- Türkisch: 109 Sender
+- Deutsch: 162 Sender
 - International: 25 Sender
-- Gesamt: 329
+- Gesamt: 324
 
 ## Wunschsender
 
